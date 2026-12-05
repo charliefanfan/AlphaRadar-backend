@@ -1,0 +1,37 @@
+name: Isolated US ETF Research
+on:
+  schedule:
+    - cron: '30 23 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/research_ingest.py', 'tests/test_research_ingest.py', '.github/workflows/research_update.yml']
+permissions:
+  contents: read
+concurrency:
+  group: alpharadar-research-only-write
+  cancel-in-progress: false
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Research parser safety tests
+        run: PYTHONPATH=scripts python -m unittest discover -s tests -p test_research_ingest.py
+      - name: Publish only isolated research snapshots
+        run: python scripts/research_ingest.py --write
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-ingestion-report
+          path: research-output/report.json
+          retention-days: 14
